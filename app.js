@@ -243,11 +243,10 @@ async function mutate(path, body) {
 }
 
 const accountsAll = () => (D.ov && D.ov.balances && D.ov.balances.accounts) || [];
-/** «Копилка» показывается, только если ею пользовались или включено в настройках: основные счета — Банк и Наличные. */
-function accounts() {
-  const pref = readPref("show_piggy", "");
-  return accountsAll().filter((a) => a.code !== "1030" || pref === "1" || (pref !== "0" && (a.used || Math.abs(+a.balance) > 0)));
-}
+/** Счета: Карта (свободные деньги), Наличные, Сбережения (заморожены на карте). «Банк» — это Карта + Сбережения, считается сервером. */
+const accounts = () => accountsAll();
+/** Для расходов, доходов, долгов и подписок: сбережения «заморожены», с них только переводом. */
+const spendAccounts = () => accountsAll().filter((a) => a.code !== "1030");
 const metaList = (key, fallback) => (D.ov && D.ov.meta && D.ov.meta[key] && D.ov.meta[key].length ? D.ov.meta[key] : fallback);
 const expCats = () => metaList("expense_categories", ["продукты", "еда", "транспорт", "связь", "покупки", "развлечения", "здоровье", "жильё", "учёба", "подписки", "подарки", "другое"]);
 const incCats = () => metaList("income_categories", ["стипендия", "родители", "зарплата", "подработка", "подарок", "возврат", "другое"]);
@@ -287,7 +286,7 @@ const KIND_LABEL = {
 const CURRENCIES = ["UZS", "USD", "EUR", "RUB"];
 
 const fmtMoney = (val) => (S.hideBalances ? "••••••" : money(val));
-const accIcon = (name) => { const a = accountsAll().find((x) => x.name === name); return (a && a.icon) || "🏦"; };
+const accIcon = (name) => { const a = accountsAll().find((x) => x.name === name); return (a && a.icon) || "💳"; };
 
 /** Знак, цвет и иконка строки — по типу проводки (раньше сверка с излишком и возврат долга показывались как «−»). */
 function txMeta(tx) {
@@ -384,18 +383,29 @@ function renderHome(d) {
     </div>
     <div class="hero-amount">${fmtMoney(netWorth)}<span class="cur">сум</span></div>
     <div class="hero-sub">
-      <span>На счетах: <b>${fmtMoney(d.balances.total)}</b></span>
+      <span>Можно тратить: <b>${fmtMoney(d.balances.spendable != null ? d.balances.spendable : d.balances.total)}</b></span>
       ${recBal > 0 ? `<span class="delta-tag pos">+${fmtMoney(recBal)} должны</span>` : ""}
       ${payBal > 0 ? `<span class="delta-tag neg">−${fmtMoney(payBal)} долг</span>` : ""}
     </div>
   </section>`;
 
-  if (accs.length) {
-    html += `<div class="acc-strip">${accs.map((a) => `<button class="acc-pill" data-a="accfilter" data-name="${esc(a.name)}" aria-label="Операции по счёту ${esc(a.name)}">
-      <div class="acc-pill-top"><span>${esc(a.icon || "🏦")} ${esc(a.name)}</span></div>
+  const bank = d.balances.bank || { total: +d.balances.total, card: 0, savings: 0 };
+  const pill = (a, hint) => `<button class="acc-pill" data-a="accfilter" data-name="${esc(a.name)}" aria-label="Операции по счёту ${esc(a.name)}">
+      <div class="acc-pill-top"><span>${esc(a.icon)} ${esc(a.name)}</span></div>
       <div class="acc-pill-val">${fmtMoney(a.balance)} <span class="tiny muted">сум</span></div>
-    </button>`).join("")}</div>`;
-  }
+      <div class="tiny muted">${hint}</div>
+    </button>`;
+  const byCode = (c) => accs.find((a) => a.code === c);
+  html += `<div class="acc-grid">
+    <div class="acc-pill bank">
+      <div class="acc-pill-top"><span>🏦 Банк</span></div>
+      <div class="acc-pill-val">${fmtMoney(bank.total)} <span class="tiny muted">сум</span></div>
+      <div class="tiny muted">карта + сбережения</div>
+    </div>
+    ${byCode("1020") ? pill(byCode("1020"), "наличные на руках") : ""}
+    ${byCode("1010") ? pill(byCode("1010"), "можно тратить") : ""}
+    ${byCode("1030") ? pill(byCode("1030"), "заморожено на карте") : ""}
+  </div>`;
 
   html += `<div class="quick-actions">
     <button class="qa-btn primary" data-a="openform" data-kind="expense">${ico("minus")}Расход</button>
@@ -600,7 +610,7 @@ function renderOptimizationTab(audit, summary) {
   return out;
 }
 
-const accOptions = (selected) => accounts().map((a) => `<option value="${esc(a.name)}" ${a.name === selected ? "selected" : ""}>${esc(a.icon || "🏦")} ${esc(a.name)}</option>`).join("");
+const accOptions = (selected, list = spendAccounts()) => list.map((a) => `<option value="${esc(a.name)}" ${a.name === selected ? "selected" : ""}>${esc(a.icon || "💳")} ${esc(a.name)}</option>`).join("");
 
 function renderDebtsAndSubs(debts, subs) {
   let out = `<div class="section-hd"><h2>Долги (${debts.length})</h2></div>`;
@@ -693,8 +703,6 @@ function renderFinanceSettings() {
   const isLight = typeof document !== "undefined" && document.documentElement.dataset.theme === "light";
   const lockOn = isLockEnabled();
   const rqueue = (D.ov && D.ov.receipt_queue) || { pending: 0, uploaded: 0, failed: 0 };
-  const piggy = accountsAll().find((a) => a.code === "1030");
-  const piggyOn = piggy ? accounts().some((a) => a.code === "1030") : false;
 
   return `<div class="section-hd"><h2>Вход и приватность</h2></div>
     <div class="card flush">
@@ -718,13 +726,10 @@ function renderFinanceSettings() {
 
     <div class="section-hd"><h2>Счета</h2></div>
     <div class="card flush">
-      <div class="menu-row" style="cursor:default">
-        <span class="grow"><b>🏦 Банк и 💵 Наличные</b><span class="menu-sub">Банк — все безналичные деньги: карта, вклад, сбережения. Наличные — то, что в кошельке.</span></span>
-      </div>
-      ${piggy ? `<button class="menu-row" data-a="togglepiggy">
-        <span class="grow"><b>🐷 Показывать «Копилку»</b><span class="menu-sub">Необязательный третий счёт — отдельный «кармашек», например на цель. Если не нужен, держите деньги в Банке.</span></span>
-        <span class="switch ${piggyOn ? "on" : ""}"></span>
-      </button>` : ""}
+      <div class="menu-row" style="cursor:default"><span class="grow"><b>💵 Наличные</b><span class="menu-sub">Деньги на руках.</span></span></div>
+      <div class="menu-row" style="cursor:default"><span class="grow"><b>💳 Карта</b><span class="menu-sub">Сколько можно тратить с карты. Расходы и доходы идут сюда.</span></span></div>
+      <div class="menu-row" style="cursor:default"><span class="grow"><b>🔒 Сбережения</b><span class="menu-sub">Тоже лежат на карте, но заморожены. Пополняются и снимаются переводом.</span></span></div>
+      <div class="menu-row" style="cursor:default"><span class="grow"><b>🏦 Банк</b><span class="menu-sub">Итого на карте: Карта + Сбережения.</span></span></div>
     </div>
 
     <div class="section-hd"><h2>Оформление и синхронизация</h2></div>
@@ -742,11 +747,11 @@ function renderFinanceSettings() {
 
 // ---------------------------------------------------------------- Форма записи: расход / доход / перевод
 function newForm(kind) {
-  const names = accounts().map((a) => a.name);
+  const spend = spendAccounts().map((a) => a.name), all = accounts().map((a) => a.name);
   let acc = readPref("last_acc", "");
-  if (!names.includes(acc)) acc = names[0] || "Банк";
-  const to = names.find((n) => n !== acc) || "";
-  return { kind: kind || "expense", amount: "", currency: "UZS", category: "", account: acc, to_account: to, desc: "", date: "", opening: false, file: null, busy: false };
+  if (!spend.includes(acc)) acc = spend[0] || "Карта";
+  const to = all.find((n) => n !== acc) || "";
+  return { kind: kind || "expense", amount: "", currency: "UZS", category: "", account: acc, to_account: to, desc: "", date: "", opening: false, file: null, more: false, busy: false };
 }
 
 function parseAmount(str) {
@@ -766,66 +771,74 @@ const SUBMIT_LABEL = { expense: "Записать расход", income: "Зап
 
 function accChip(a, role, selected) {
   return `<button type="button" class="chip acc ${selected ? "on" : ""}" data-a="fsetacc" data-role="${role}" data-name="${esc(a.name)}">
-    <span>${esc(a.icon || "🏦")} ${esc(a.name)}</span><small>${fmtMoney(a.balance)}</small>
+    <span>${esc(a.icon || "💳")} ${esc(a.name)}</span><small>${fmtMoney(a.balance)}</small>
   </button>`;
 }
+const trOptions = (list, selected) => list.map((a) => `<option value="${esc(a.name)}" ${a.name === selected ? "selected" : ""}>${esc(a.icon)} ${esc(a.name)}${S.hideBalances ? "" : " · " + money(a.balance)}</option>`).join("");
 
+/** Форма: шапка и кнопка закреплены, поля прокручиваются; редкое (дата, чек) спрятано под «Ещё». */
 function renderTxSheet() {
   const f = S.form;
-  const accs = accounts();
   const today = nowTk().iso, yesterday = shiftDay(today, -1);
   const isTr = f.kind === "transfer";
   const cats = f.kind === "income" ? incCats() : expCats();
   const customDate = f.date && f.date !== today && f.date !== yesterday;
+  const dateLabel = !f.date || f.date === today ? "Сегодня" : (f.date === yesterday ? "Вчера" : dm(f.date));
+  const extras = [dateLabel !== "Сегодня" ? dateLabel : "", f.file ? "чек" : "", f.opening ? "нач. остаток" : ""].filter(Boolean).join(" · ");
 
   const accountBlock = isTr
-    ? `<div class="f-lbl">Откуда</div>
-       <div class="chips">${accs.map((a) => accChip(a, "from", a.name === f.account)).join("")}</div>
-       <button type="button" class="swap-btn" data-a="fswap" aria-label="Поменять местами">${ico("updown")}</button>
-       <div class="f-lbl">Куда</div>
-       <div class="chips">${accs.map((a) => accChip(a, "to", a.name === f.to_account)).join("")}</div>`
-    : `<div class="f-lbl">${f.kind === "income" ? "На какой счёт" : "С какого счёта"}</div>
-       <div class="chips">${accs.map((a) => accChip(a, "acc", a.name === f.account)).join("")}</div>`;
+    ? `<div class="tr-row">
+         <label class="tr-col"><span class="f-lbl">Откуда</span><select class="sel" id="fFrom">${trOptions(accounts(), f.account)}</select></label>
+         <button type="button" class="swap-btn" data-a="fswap" aria-label="Поменять местами">${ico("swap")}</button>
+         <label class="tr-col"><span class="f-lbl">Куда</span><select class="sel" id="fTo">${trOptions(accounts(), f.to_account)}</select></label>
+       </div>`
+    : `<div class="chips two">${spendAccounts().map((a) => accChip(a, "acc", a.name === f.account)).join("")}</div>`;
 
   const categoryBlock = isTr || (f.kind === "income" && f.opening)
     ? ""
-    : `<div class="f-lbl">Категория</div>
-       <div class="chips wrap">
+    : `<div class="chips" aria-label="Категория">
          <button type="button" class="chip ${f.category === "" ? "on" : ""}" data-a="fsetcat" data-c="">✨ Авто</button>
          ${cats.map((c) => `<button type="button" class="chip ${f.category === c ? "on" : ""}" data-a="fsetcat" data-c="${esc(c)}">${CAT_ICONS[c] || "📦"} ${esc(c)}</button>`).join("")}
-       </div>
-       ${f.category === "" ? `<div class="tiny muted">Авто: определю по описанию. Без описания будет «другое».</div>` : ""}`;
+       </div>`;
 
-  return `<div class="sheet-backdrop" data-a="closeform">
-    <div class="sheet" data-kind="${f.kind}" role="dialog" aria-label="Новая операция">
-      <div class="sheet-handle"></div>
-      <div class="between">
-        <b style="font-size:17px">Новая операция</b>
-        <button class="btn ghost sm" data-a="closeform">Закрыть</button>
-      </div>
-      ${seg(FORM_KINDS, f.kind, "fkind")}
-      <div class="form-row amt">
-        <input class="inp inp-big" id="fAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(f.amount)}" aria-label="Сумма">
-        <select class="sel" id="fCur" style="height:54px" aria-label="Валюта">${CURRENCIES.map((c) => `<option value="${c}" ${c === f.currency ? "selected" : ""}>${c}</option>`).join("")}</select>
-      </div>
-      <div class="f-hint" id="fHint"></div>
-      ${accountBlock}
-      ${f.kind === "income" ? `<div class="chips"><button type="button" class="chip ${f.opening ? "on" : ""}" data-a="fopening">🏁 Это начальный остаток</button></div>` : ""}
-      ${categoryBlock}
-      <input class="inp" id="fDesc" type="text" maxlength="120" autocomplete="off" value="${esc(f.desc)}" placeholder="${isTr ? "Комментарий (необязательно)" : "Магазин или заметка (необязательно)"}">
-      <div class="f-lbl">Дата</div>
+  const moreBlock = `<button type="button" class="more-btn" data-a="fmore"><span>Дата${isTr ? "" : " и чек"}</span><span class="muted">${esc(extras)} ${f.more ? "▴" : "▾"}</span></button>
+    ${f.more ? `<div class="more-box">
       <div class="chips">
         <button type="button" class="chip ${!f.date || f.date === today ? "on" : ""}" data-a="fsetdate" data-d="">Сегодня</button>
         <button type="button" class="chip ${f.date === yesterday ? "on" : ""}" data-a="fsetdate" data-d="${yesterday}">Вчера</button>
-        <label class="chip date ${customDate ? "on" : ""}">📅 <span>${customDate ? `${esc(dm(f.date))}` : "Другая"}</span>
+        <label class="chip date ${customDate ? "on" : ""}">📅 <span>${customDate ? esc(dm(f.date)) : "Другая"}</span>
           <input type="date" id="fDate" max="${today}" value="${esc(f.date || today)}">
         </label>
       </div>
+      ${f.kind === "income" ? `<div class="chips"><button type="button" class="chip ${f.opening ? "on" : ""}" data-a="fopening">🏁 Это начальный остаток</button></div>` : ""}
       ${isTr ? "" : `<label class="file-pick">
         <span id="fFileLabel">${f.file ? `📎 ${esc(f.file.name)}` : "📎 Прикрепить чек (фото / PDF)"}</span>
         <input type="file" id="fFile" accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt" data-a="armpicker">
       </label>`}
-      <button class="btn block big" id="fSubmit" data-a="txsubmit">${ico("check")}${SUBMIT_LABEL[f.kind]}</button>
+    </div>` : ""}`;
+
+  return `<div class="sheet-backdrop" data-a="closeform">
+    <div class="sheet form-sheet" data-kind="${f.kind}" role="dialog" aria-label="Новая операция">
+      <div class="sheet-head">
+        <div class="sheet-handle"></div>
+        <div class="between">
+          <b style="font-size:17px">Новая операция</b>
+          <button class="btn ghost sm" data-a="closeform">Закрыть</button>
+        </div>
+      </div>
+      <div class="sheet-body">
+        ${seg(FORM_KINDS, f.kind, "fkind")}
+        <div class="form-row amt">
+          <input class="inp inp-big" id="fAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(f.amount)}" aria-label="Сумма">
+          <select class="sel" id="fCur" style="height:54px" aria-label="Валюта">${CURRENCIES.map((c) => `<option value="${c}" ${c === f.currency ? "selected" : ""}>${c}</option>`).join("")}</select>
+        </div>
+        <div class="f-hint" id="fHint" hidden></div>
+        ${accountBlock}
+        ${categoryBlock}
+        <input class="inp" id="fDesc" type="text" maxlength="120" autocomplete="off" value="${esc(f.desc)}" placeholder="${isTr ? "Комментарий" : "Магазин или заметка"}">
+        ${moreBlock}
+      </div>
+      <div class="sheet-foot"><button class="btn block big" id="fSubmit" data-a="txsubmit">${ico("check")}${SUBMIT_LABEL[f.kind]}</button></div>
     </div>
   </div>`;
 }
@@ -1107,13 +1120,16 @@ if (typeof document !== "undefined") {
     try { if (tg && tg.BackButton) hasModal ? tg.BackButton.show() : tg.BackButton.hide(); } catch (e) { /* ignore */ }
   }
   function renderSheets() {
-    const prev = sheetsEl.querySelector(".sheet");
+    const prev = sheetsEl.querySelector(".sheet-body") || sheetsEl.querySelector(".sheet");
     const top = prev ? prev.scrollTop : 0;
+    const ae = document.activeElement;
+    const keep = ae && sheetsEl.contains(ae) && (ae.id === "fAmount" || ae.id === "fDesc") ? { id: ae.id, s: ae.selectionStart } : null;
     const html = sheetsHtml();
     sheetsEl.innerHTML = html;
     document.body.classList.toggle("sheet-open", Boolean(html));
-    const sh = sheetsEl.querySelector(".sheet");
+    const sh = sheetsEl.querySelector(".sheet-body") || sheetsEl.querySelector(".sheet");
     if (sh && top) sh.scrollTop = top;
+    if (keep) { const el = $(keep.id); if (el) { try { el.focus({ preventScroll: true }); el.setSelectionRange(keep.s, keep.s); } catch (e) { /* ignore */ } } }
     if (S.formOpen && S.form) updateFormHints();
     syncBackButton();
   }
@@ -1279,24 +1295,20 @@ if (typeof document !== "undefined") {
     togglestorno: () => { S.showStorno = !S.showStorno; S.journalLimit = PAGE; paintMain(); },
 
     // форма записи
-    openform: (el) => { S.form = newForm(el.dataset.kind); S.formOpen = true; renderSheets(); focusAmount(); },
+    openform: (el) => { S.form = newForm(el.dataset.kind); S.formOpen = true; renderSheets(); setTimeout(() => { if (S.formOpen) focusAmount(); }, 280); },
     closeform: () => { S.formOpen = false; S.form = null; renderSheets(); },
     fkind: (el) => {
       const f = S.form, k = el.dataset.k;
       if (!f || f.kind === k) return;
       f.kind = k; f.opening = false;
       if (!(k === "income" ? incCats() : expCats()).includes(f.category)) f.category = "";
+      const spend = spendAccounts().map((a) => a.name);
+      if (k !== "transfer" && !spend.includes(f.account)) f.account = spend[0] || f.account; // со сбережений не тратим
       if (k === "transfer" && (!f.to_account || f.to_account === f.account)) f.to_account = accounts().map((a) => a.name).find((n) => n !== f.account) || "";
-      renderSheets(); focusAmount();
-    },
-    fsetacc: (el) => {
-      const f = S.form, name = el.dataset.name, role = el.dataset.role;
-      if (!f) return;
-      if (role === "from") { if (name === f.to_account) f.to_account = f.account; f.account = name; }
-      else if (role === "to") { if (name === f.account) f.account = f.to_account; f.to_account = name; }
-      else f.account = name;
       renderSheets();
     },
+    fmore: () => { if (S.form) { S.form.more = !S.form.more; renderSheets(); } },
+    fsetacc: (el) => { if (S.form) { S.form.account = el.dataset.name; renderSheets(); } },
     fswap: () => { const f = S.form; if (!f) return; [f.account, f.to_account] = [f.to_account, f.account]; renderSheets(); },
     fsetcat: (el) => { if (S.form) { S.form.category = el.dataset.c || ""; renderSheets(); } },
     fopening: () => { if (S.form) { S.form.opening = !S.form.opening; renderSheets(); } },
@@ -1415,11 +1427,6 @@ if (typeof document !== "undefined") {
     },
     lockmoney: () => { S.moneyUnlocked = false; S.pinBuffer = ""; closeAllSheets(); toast("Заблокировано 🔒"); paintMain({ anim: "fade" }); },
     hidebal: () => { S.hideBalances = !S.hideBalances; writePref("hide_bal", S.hideBalances ? "1" : "0"); paintMain(); if (S.formOpen) renderSheets(); },
-    togglepiggy: () => {
-      const on = accounts().some((a) => a.code === "1030");
-      writePref("show_piggy", on ? "0" : "1");
-      paintMain();
-    },
     theme: () => {
       const nextLight = document.documentElement.dataset.theme !== "light";
       writePref("theme", nextLight ? "light" : "dark");
@@ -1503,6 +1510,12 @@ if (typeof document !== "undefined") {
     const t = ev.target;
     if (!t || !t.id || !S.form) return;
     if (t.id === "fCur") { S.form.currency = t.value; updateFormHints(); }
+    else if (t.id === "fFrom" || t.id === "fTo") {
+      const f = S.form, other = t.id === "fFrom" ? "to_account" : "account", mine = t.id === "fFrom" ? "account" : "to_account";
+      if (t.value === f[other]) f[other] = f[mine]; // два одинаковых счёта невозможны — меняем местами
+      f[mine] = t.value;
+      renderSheets();
+    }
     else if (t.id === "fDate") { S.form.date = !t.value || t.value === nowTk().iso ? "" : t.value; renderSheets(); }
     else if (t.id === "fFile") {
       releaseFilePickerGuard();
@@ -1568,21 +1581,21 @@ if (typeof document !== "undefined") {
 const demoIso = (daysAgo, h, m) => `${shiftDay(nowTk().iso, -daysAgo)}T${pad(h)}:${pad(m)}:00+05:00`;
 const demoState = {
   seq: 200,
-  open: { "Банк": 1100000, "Наличные": 250000, "Копилка": 0 },
+  open: { "Карта": 900000, "Наличные": 250000, "Сбережения": 200000 },
   accounts: [
-    { id: 1, code: "1010", name: "Банк", icon: "🏦" },
+    { id: 1, code: "1010", name: "Карта", icon: "💳" },
     { id: 2, code: "1020", name: "Наличные", icon: "💵" },
-    { id: 3, code: "1030", name: "Копилка", icon: "🐷" },
+    { id: 3, code: "1030", name: "Сбережения", icon: "🔒" },
   ],
   entries: [
-    { id: 110, kind: "expense", amount: 68000, category: "продукты", account: "Банк", description: "Корзинка (молоко, фрукты)", created_at: demoIso(0, 12, 40) },
-    { id: 109, kind: "expense", amount: 24000, category: "транспорт", account: "Банк", description: "Yandex Go до университета", created_at: demoIso(0, 8, 10) },
+    { id: 110, kind: "expense", amount: 68000, category: "продукты", account: "Карта", description: "Корзинка (молоко, фрукты)", created_at: demoIso(0, 12, 40) },
+    { id: 109, kind: "expense", amount: 24000, category: "транспорт", account: "Карта", description: "Yandex Go до университета", created_at: demoIso(0, 8, 10) },
     { id: 108, kind: "expense", amount: 42000, category: "еда", account: "Наличные", description: "Обед с однокурсниками", created_at: demoIso(1, 13, 30) },
-    { id: 107, kind: "transfer", amount: 200000, account: "Банк", to_account: "Наличные", description: "Снял в банкомате", created_at: demoIso(2, 18, 5) },
-    { id: 106, kind: "income", amount: 850000, category: "стипендия", account: "Банк", description: "Стипендия", created_at: demoIso(3, 16, 15) },
-    { id: 105, kind: "expense", amount: 257000, category: "подписки", account: "Банк", description: "ChatGPT Plus [20 USD]", created_at: demoIso(6, 19, 0), orig_amount: 20, orig_currency: "USD", fx_rate: 12850 },
-    { id: 104, kind: "expense", amount: 195000, category: "продукты", account: "Банк", description: "Закупка в Makro", created_at: demoIso(9, 18, 20) },
-    { id: 103, kind: "expense", amount: 90000, category: "развлечения", account: "Банк", description: "Кино", created_at: demoIso(40, 20, 0) },
+    { id: 107, kind: "transfer", amount: 200000, account: "Карта", to_account: "Наличные", description: "Снял в банкомате", created_at: demoIso(2, 18, 5) },
+    { id: 106, kind: "income", amount: 850000, category: "стипендия", account: "Карта", description: "Стипендия", created_at: demoIso(3, 16, 15) },
+    { id: 105, kind: "expense", amount: 257000, category: "подписки", account: "Карта", description: "ChatGPT Plus [20 USD]", created_at: demoIso(6, 19, 0), orig_amount: 20, orig_currency: "USD", fx_rate: 12850 },
+    { id: 104, kind: "expense", amount: 195000, category: "продукты", account: "Карта", description: "Закупка в Makro", created_at: demoIso(9, 18, 20) },
+    { id: 103, kind: "expense", amount: 90000, category: "развлечения", account: "Карта", description: "Кино", created_at: demoIso(40, 20, 0) },
   ],
   debts: [
     { id: 1, person: "Алишер", amount: 120000, direction: "given", description: "Билеты и обед", due_date: "2026-12-05" },
@@ -1632,7 +1645,7 @@ function demoBuild() {
     is_reversed: false, reversed_by_id: null, orig_currency: "UZS", ...e,
   }));
   return {
-    balances: { accounts: accs, total, receivable: rec, payable: pay, net_worth: total + rec - pay },
+    balances: (() => { const g = (n) => (accs.find((a) => a.name === n) || {}).balance || 0; return { accounts: accs, total, receivable: rec, payable: pay, net_worth: total + rec - pay, bank: { total: g("Карта") + g("Сбережения"), card: g("Карта"), savings: g("Сбережения") }, spendable: g("Карта") + g("Наличные") }; })(),
     periods, recent, debts: demoState.debts, subscriptions: demoState.subs,
     receipt_queue: { pending: 0, uploaded: 2, failed: 0 },
     meta: { expense_categories: ["продукты", "еда", "транспорт", "связь", "покупки", "развлечения", "здоровье", "жильё", "учёба", "подписки", "подарки", "другое"], income_categories: ["стипендия", "родители", "зарплата", "подработка", "подарок", "возврат", "другое"] },
@@ -1676,7 +1689,7 @@ function demoApi(path, method, body) {
     if (body.kind === "transfer" && (!body.to_account || body.to_account === body.account)) return fail("Для перевода нужны два разных счёта.");
     const day = body.date || nowTk().iso;
     const e = {
-      id: ++demoState.seq, kind: body.kind, amount: amt, account: body.account || "Банк", to_account: body.kind === "transfer" ? body.to_account : null,
+      id: ++demoState.seq, kind: body.kind, amount: amt, account: body.account || "Карта", to_account: body.kind === "transfer" ? body.to_account : null,
       category: body.kind === "transfer" ? null : (body.opening ? "начальный остаток" : (body.category || "другое")),
       description: body.description || "", created_at: `${day}T${day === nowTk().iso ? pad(Math.floor(nowTk().min / 60)) + ":" + pad(nowTk().min % 60) : "12:00"}:00+05:00`,
       orig_amount: body.currency !== "UZS" ? body.amount : null, orig_currency: body.currency || "UZS",

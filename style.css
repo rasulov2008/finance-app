@@ -726,19 +726,17 @@ main#view.enter-fade { animation: fadein 0.18s ease-out; }
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.6);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  animation: bdfade 0.18s ease-out;
+  animation: bdfade 0.12s ease-out;
 }
 @keyframes bdfade { from { opacity: 0; } to { opacity: 1; } }
 .sheet {
   width: 100%;
   max-width: 560px;
-  max-height: min(90vh, calc(var(--tg-viewport-stable-height, 100vh) - var(--safe-t) - 8px));
+  max-height: min(92vh, calc(var(--tg-viewport-height, 100dvh) - var(--safe-t) - 8px));
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--surface);
@@ -749,9 +747,9 @@ main#view.enter-fade { animation: fadein 0.18s ease-out; }
   flex-direction: column;
   gap: 12px;
   box-shadow: var(--shadow);
-  animation: sheetup 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: sheetup 0.16s ease-out;
 }
-@keyframes sheetup { from { transform: translateY(36px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@keyframes sheetup { from { transform: translateY(16px); } to { transform: none; } }
 .sheet-handle {
   width: 36px;
   height: 4px;
@@ -968,3 +966,44 @@ body.sheet-open { overflow: hidden; }
 .sheet[data-kind="expense"] .seg button.on { background: var(--bad-soft); color: var(--bad); }
 .sheet[data-kind="income"] .seg button.on { background: var(--ok-soft); color: var(--ok); }
 .sheet[data-kind="transfer"] .seg button.on { background: var(--blue-soft); color: var(--blue); }
+
+
+/* ---------- v4.1: шторка с закреплённой шапкой и кнопкой, без сжатия строк ---------- */
+.sheet > * { flex: none; }               /* раньше строки сжимались и обрезались внутри прокручиваемой шторки */
+.sheet.form-sheet { padding: 0; overflow: hidden; gap: 0; }
+.form-sheet .sheet-head { padding: 10px 18px 8px; }
+.form-sheet .sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.form-sheet .sheet-body > * { flex: none; }
+.form-sheet .sheet-foot {
+  flex: none;
+  padding: 10px 18px calc(var(--safe-b) + 12px);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.chips.two { overflow: visible; }
+.chips.two .chip.acc { flex: 1 1 0; min-width: 0; }
+.tr-row { display: flex; align-items: flex-end; gap: 8px; }
+.tr-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tr-col .sel { font-size: 14px; padding: 0 8px; }
+.tr-row .swap-btn { flex: none; margin-bottom: 7px; }
+.swap-btn svg { transform: none; }
+.more-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 10px 12px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--line);
+  font-size: 13.5px; font-weight: 600;
+}
+.more-box { display: flex; flex-direction: column; gap: 10px; }
+.acc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.acc-grid .acc-pill { min-width: 0; }
+.acc-pill.bank { background: var(--accent-soft); border-color: transparent; }
