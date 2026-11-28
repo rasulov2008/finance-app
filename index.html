@@ -32,7 +32,7 @@
         l.crossOrigin = "anonymous";
         document.head.appendChild(l);
         if (tg && tg.initData && !params.has("demo")) {
-          var path = "money/overview?period=month";
+          var path = "money/overview";
           window.__BOOT_FETCH__ = {
             path: path,
             promise: fetch(api + "/api/" + path, {
@@ -79,6 +79,8 @@
     <div class="skel-boot" style="height:82px"></div>
     <div class="skel-boot" style="height:140px"></div>
   </main>
+
+  <div id="sheets"></div>
 
   <nav class="dock" id="tabs" aria-label="Разделы">
     <div class="dock-in" id="tabsIn"></div>
