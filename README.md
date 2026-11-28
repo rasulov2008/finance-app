@@ -1,9 +1,3 @@
-# Finance Mini App
+# Finance (Telegram Mini App)
 
-Отдельный Telegram Mini App для Finance Bot:
-- Защита входа через Telegram `BiometricManager` + 4-значный PIN-код (с защитой от автоблокировки при выборе файла чека).
-- 3 ликвидных счёта (карта, наличные, копилка), Net Worth, журнал проводок Дт/Кт со сторно, чеки (загрузка, превью, отправка в чат), аудит утечек, ОСВ, долги с частичным возвратом, подписки и настройки уведомлений.
-
-## Запуск и публикация
-- Предпросмотр без бота: откройте `index.html?demo`.
-- Публикация на GitHub Pages: `Settings → Pages → Deploy from a branch → main / (root)`.
+Статический Telegram Mini App для Finance Bot: двойная запись, счета, Net Worth, аудит утечек, ОСВ, долги, подписки и чеки.

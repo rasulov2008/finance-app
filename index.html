@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="color-scheme" content="dark light">
-  <title>Финансы · Учёт и Аналитика</title>
+  <title>Finance</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script>
     (function () {
       var tg = window.Telegram && window.Telegram.WebApp;
       var saved = null;
-      try { saved = localStorage.getItem("fin1:theme"); } catch (e) {}
+      try { saved = localStorage.getItem("fin2:theme"); } catch (e) {}
       var light = saved ? saved === "light" : (tg ? tg.colorScheme === "light" : matchMedia("(prefers-color-scheme: light)").matches);
       document.documentElement.dataset.theme = light ? "light" : "dark";
       var api = new URLSearchParams(location.search).get("api");
@@ -25,6 +25,7 @@
   <div class="loadbar" id="loadbar"></div>
   <header class="top" id="hero">
     <div class="top-row">
+      <button class="back" id="back" data-a="back" aria-label="Назад" hidden></button>
       <div class="badge" id="badge"></div>
       <div class="top-text">
         <h1 id="title">Финансы</h1>
