@@ -2,7 +2,7 @@
 window.APP_CONFIG = {
   API_URL: "",
   // Разрешённые домены (или суффиксы с точкой) для query-параметра ?api= (защита от утечки initData)
-  ALLOWED_API_HOSTS: [".onrender.com", "localhost", "127.0.0.1"],
+  ALLOWED_API_HOSTS: [".onrender.com", ".fly.dev", ".railway.app", "localhost", "127.0.0.1"],
 };
 
 window.resolveSafeApiUrl = function resolveSafeApiUrl(raw) {
