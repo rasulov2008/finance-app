@@ -2,15 +2,23 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>Финансы</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="config.js"></script>
   <script>
     (function () {
       var tg = window.Telegram && window.Telegram.WebApp;
       var saved = null;
-      try { saved = localStorage.getItem("fin2:theme"); } catch (e) {}
+      var lockMode = null;
+      var hasPin = false;
+      try {
+        saved = localStorage.getItem("fin2:theme");
+        lockMode = localStorage.getItem("fin2:lock_mode");
+        hasPin = Boolean(localStorage.getItem("fin2:pinh"));
+      } catch (e) {}
+      var locked = lockMode === "on" || (lockMode !== "off" && hasPin);
       var light = saved ? saved === "light" : (tg ? tg.colorScheme === "light" : matchMedia("(prefers-color-scheme: light)").matches);
       document.documentElement.dataset.theme = light ? "light" : "dark";
       var bg = light ? "#f5f6f8" : "#090a0d";
@@ -24,20 +32,25 @@
         try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) {}
       }
       var params = new URLSearchParams(location.search);
-      var api = (params.get("api") || "").replace(/\/$/, "");
+      var api = window.resolveSafeApiUrl ? window.resolveSafeApiUrl(params.get("api")) : "";
       if (api) {
         var l = document.createElement("link");
         l.rel = "preconnect";
         l.href = api;
         l.crossOrigin = "anonymous";
         document.head.appendChild(l);
-        if (tg && tg.initData && !params.has("demo")) {
+        // Не тянем финансовые данные в фоне, если включён PIN-замок
+        if (!locked && tg && tg.initData && !params.has("demo")) {
           var path = "money/overview";
           window.__BOOT_FETCH__ = {
             path: path,
             promise: fetch(api + "/api/" + path, {
               headers: { "X-Telegram-Init-Data": tg.initData }
-            }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+            }).then(function (r) {
+              if (!r.ok) return null;
+              var etag = r.headers.get("ETag") || "";
+              return r.json().then(function (data) { return { data: data, etag: etag }; });
+            }).catch(function () { return null; })
           };
         }
       }
@@ -53,11 +66,13 @@
     .skel-boot{height:112px;border-radius:20px;background:var(--skel);margin:12px 16px}
   </style>
   <link rel="stylesheet" href="style.css">
-  <script src="config.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
   <div class="loadbar" id="loadbar"></div>
+  <div class="privacy-curtain" id="privacyCurtain" aria-hidden="true">
+    <div class="privacy-badge">🔒 Финансы скрыты</div>
+  </div>
   <header class="topbar" id="hero">
     <div class="topbar-in">
       <div class="topbar-title">
@@ -83,7 +98,7 @@
   <div id="sheets"></div>
 
   <nav class="dock" id="tabs" aria-label="Разделы">
-    <div class="dock-in" id="tabsIn"></div>
+    <div class="dock-in" id="tabsIn" role="tablist"></div>
   </nav>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
